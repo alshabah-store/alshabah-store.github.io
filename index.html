@@ -1,4 +1,4 @@
-<!-- The Ghost Store v13.2 Build -->
+<!-- The Ghost Store v13.3 Build -->
 <!DOCTYPE html>
 <html lang="ar" dir="rtl" data-theme="tactical" data-mode="dark">
 <head>
@@ -150,33 +150,44 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      padding-top: 8px;
+      padding-top: 9px;
       border-top: 1px solid var(--border-color);
       width: 100%;
-      flex-wrap: wrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .header-row-2::-webkit-scrollbar { display: none; }
+
+    .actions-left, .actions-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
     }
 
-    .actions-left, .actions-right { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-
     .pill-btn {
+      height: 35px;
       background: var(--bg-card-2);
       border: 1px solid var(--border-color);
       color: var(--text-main);
       border-radius: 11px;
-      padding: 7px 9px;
+      padding: 0 10px;
       font-size: 11.5px;
       font-weight: 800;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      justify-content: center;
+      gap: 5px;
       white-space: nowrap;
+      transition: border-color 0.15s, background 0.15s;
     }
+    .pill-btn:hover { border-color: var(--accent); }
 
     .icon-btn {
       position: relative;
-      width: 34px;
-      height: 34px;
+      width: 35px;
+      height: 35px;
       border-radius: 11px;
       background: var(--bg-card-2);
       border: 1px solid var(--border-color);
@@ -188,7 +199,9 @@
       cursor: pointer;
       padding: 0;
       flex-shrink: 0;
+      transition: border-color 0.15s, background 0.15s;
     }
+    .icon-btn:hover { border-color: var(--accent); }
 
     .badge-dot {
       position: absolute;
@@ -768,17 +781,17 @@
         </div>
 
         <div class="actions-right">
+          <button type="button" id="adminHomeOrdersBtn" class="pill-btn hidden" onclick="openAdminOrdersDirect()" style="background:var(--accent);color:#fff;border-color:var(--accent);">
+            <span>📥 الطلبات</span>
+            <span id="adminHomePendingBadge" style="background:#fff;color:var(--accent);border-radius:999px;padding:1px 6px;font-size:10px;font-weight:900;">0</span>
+          </button>
+          <button type="button" class="pill-btn" onclick="openOrdersModal()">
+            <span>📋 طلباتي</span>
+            <span id="ordersCountBadge" class="badge-dot hidden" style="position:static;">0</span>
+          </button>
           <button type="button" id="bellHeaderBtn" class="icon-btn" onclick="openNotifications()" title="تنبيهات القناة">
             <span>🔔</span>
             <span id="bellUnreadDot" class="badge-dot hidden">!</span>
-          </button>
-          <button type="button" id="adminHomeOrdersBtn" class="pill-btn hidden" onclick="openAdminOrdersDirect()" style="background:var(--accent);color:#fff;border-color:var(--accent);padding:6px 9px;">
-            <span>📥 الطلبات</span>
-            <span id="adminHomePendingBadge" style="background:#fff;color:var(--accent);border-radius:999px;padding:0 5px;font-size:10px;font-weight:900;">0</span>
-          </button>
-          <button type="button" class="pill-btn" onclick="openOrdersModal()" style="padding:6px 9px;">
-            <span>📋 طلباتي</span>
-            <span id="ordersCountBadge" class="badge-dot hidden" style="position:static;">0</span>
           </button>
           <button type="button" id="modeToggleBtn" class="icon-btn" onclick="toggleDarkLightMode()" title="الوضع الليلي / النهاري">🌙</button>
           <button type="button" class="icon-btn" onclick="openSettingsModal()" title="الإعدادات">⚙️</button>
@@ -1384,18 +1397,22 @@
           </div>
 
           <div style="background:var(--bg-card-2);padding:10px;border-radius:12px;">
-            <div style="font-size:12px;font-weight:900;margin-bottom:6px;">💳 تفعيل طرق الدفع والمحفظة:</div>
+            <div style="font-size:12px;font-weight:900;margin-bottom:6px;">💳 تفعيل / إلغاء طرق الدفع للزبائن:</div>
+            <label class="switch-row" style="background:var(--bg-input);">
+              <span>تفعيل الدفع عبر شام كاش</span>
+              <input type="checkbox" id="togPayShamcash" onchange="toggleAdminSetting('showPayShamcash', this.checked)" style="width:auto;" />
+            </label>
+            <label class="switch-row" style="background:var(--bg-input);">
+              <span>تفعيل الحوالة الخارجية</span>
+              <input type="checkbox" id="togPayTransfer" onchange="toggleAdminSetting('showPayTransfer', this.checked)" style="width:auto;" />
+            </label>
             <label class="switch-row" style="background:var(--bg-input);">
               <span>تفعيل الدفع عبر المحفظة</span>
               <input type="checkbox" id="togPayWallet" onchange="toggleAdminSetting('showPayWallet', this.checked)" style="width:auto;" />
             </label>
-            <label class="switch-row" style="background:var(--bg-input);">
+            <label class="switch-row" style="background:var(--bg-input);margin-bottom:0;">
               <span>تفعيل طلب تعبئة رصيد المحفظة</span>
               <input type="checkbox" id="togWalletTopup" onchange="toggleAdminSetting('showWalletTopup', this.checked)" style="width:auto;" />
-            </label>
-            <label class="switch-row" style="background:var(--bg-input);margin-bottom:0;">
-              <span>تفعيل الحوالة الخارجية</span>
-              <input type="checkbox" id="togPayTransfer" onchange="toggleAdminSetting('showPayTransfer', this.checked)" style="width:auto;" />
             </label>
           </div>
 
@@ -1680,6 +1697,7 @@
         showCheckoutCoupon: true,
         showThemesToUsers: true,
         showWalletTopup: true,
+        showPayShamcash: true,
         showPayTransfer: true,
         showPayWallet: true,
         showBellNotice: true,
@@ -1918,6 +1936,7 @@
           if (cfg && typeof cfg === 'object') {
             const prevNotice = state.noticeText;
             Object.assign(state, cfg);
+            state.toggles = { ...DEFAULT_STATE.toggles, ...(cfg.toggles || {}) };
             if (state.currencyMode !== 'both') state.activeCurrency = state.currencyMode;
             if (cfg.noticeText && cfg.noticeText !== prevNotice) state.noticeUnread = true;
           }
@@ -2027,7 +2046,7 @@
       }
       document.getElementById('storeClosedBanner').classList.toggle('hidden', !isClosed);
 
-      // Currency & Wallet Sync
+      // Currency & Wallet Sync (Exchange rate strictly hidden from customers)
       const effCurr = getEffectiveCurrency();
       const currBtn = document.getElementById('currencySwitchBtn');
       if (currBtn) {
@@ -2040,7 +2059,7 @@
       if (hintEl) {
         hintEl.textContent = effCurr === 'usd'
           ? 'الأسعار بالدولار ($)'
-          : `الأسعار بالليرة السورية (1$ = ${state.exchangeRate.toLocaleString()} ل.س)`;
+          : 'الأسعار بالليرة السورية (ل.س)';
       }
 
       const budgetLbl = document.getElementById('budgetCurrencyLabel');
@@ -2590,6 +2609,15 @@
         return;
       }
 
+      const allowSham = state.toggles.showPayShamcash !== false;
+      const allowTransfer = state.toggles.showPayTransfer !== false;
+      const allowWallet = state.toggles.showPayWallet !== false;
+
+      if (!allowSham && !allowTransfer && !allowWallet) {
+        showToast('⚠️ جميع طرق الدفع متوقفة مؤقتاً من الإدارة.');
+        return;
+      }
+
       appliedDiscountPct = 0;
       document.getElementById('chkCouponInput').value = '';
       document.getElementById('chkCouponStatus').textContent = '';
@@ -2605,8 +2633,9 @@
       }
 
       document.getElementById('chkCouponWrap').classList.toggle('hidden', !state.toggles.showCheckoutCoupon);
-      document.getElementById('pmBtn-transfer').classList.toggle('hidden', !state.toggles.showPayTransfer);
-      document.getElementById('pmBtn-wallet').classList.toggle('hidden', !state.toggles.showPayWallet);
+      document.getElementById('pmBtn-shamcash').classList.toggle('hidden', !allowSham);
+      document.getElementById('pmBtn-transfer').classList.toggle('hidden', !allowTransfer);
+      document.getElementById('pmBtn-wallet').classList.toggle('hidden', !allowWallet);
 
       document.getElementById('chkPkgName').textContent = `${pkg.name}${pkg.bonusText ? ' (' + pkg.bonusText + ')' : ''}`;
       document.getElementById('chkPlayerId').textContent = document.getElementById('playerIdInput').value.trim();
@@ -2619,7 +2648,8 @@
         `https://wa.me/${cleanWa}?text=${encodeURIComponent(`مرحباً متجر الشبح، أريد بيانات التحويل الخارجي لشحن باقة ${pkg.name} للآيدي ${document.getElementById('playerIdInput').value.trim()}`)}`;
 
       updateCheckoutTotalDisplay();
-      selectPayMethod('shamcash');
+      const firstMethod = allowSham ? 'shamcash' : (allowTransfer ? 'transfer' : 'wallet');
+      selectPayMethod(firstMethod);
       openModal('checkoutModal');
     }
 
@@ -2797,6 +2827,20 @@
         sel.innerHTML += `<option value="syp">ليرة سورية (ل.س)</option>`;
       }
 
+      const topupMethodSel = document.getElementById('topupMethodSelect');
+      if (topupMethodSel) {
+        topupMethodSel.innerHTML = '';
+        if (state.toggles.showPayShamcash !== false) {
+          topupMethodSel.innerHTML += `<option value="shamcash">شام كاش (سوريا)</option>`;
+        }
+        if (state.toggles.showPayTransfer !== false) {
+          topupMethodSel.innerHTML += `<option value="transfer">حوالة مالية (خارج سوريا)</option>`;
+        }
+        if (!topupMethodSel.innerHTML) {
+          topupMethodSel.innerHTML = `<option value="shamcash">شام كاش (سوريا)</option>`;
+        }
+      }
+      toggleTopupMethodInfo();
       document.getElementById('topupShamName').textContent = state.shamName;
       document.getElementById('topupShamCode').textContent = state.shamCode;
       document.getElementById('walletTopupSection').classList.toggle('hidden', !state.toggles.showWalletTopup);
@@ -3321,6 +3365,7 @@
       document.getElementById('admStoreStatus').value = state.storeStatus;
       document.getElementById('admCurrencyMode').value = state.currencyMode;
       document.getElementById('admExchangeRate').value = state.exchangeRate;
+      document.getElementById('togPayShamcash').checked = state.toggles.showPayShamcash !== false;
       document.getElementById('togPayWallet').checked = !!state.toggles.showPayWallet;
       document.getElementById('togWalletTopup').checked = !!state.toggles.showWalletTopup;
       document.getElementById('togPayTransfer').checked = !!state.toggles.showPayTransfer;
