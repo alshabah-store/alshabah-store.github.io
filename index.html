@@ -1,3 +1,4 @@
+<!-- The Ghost Store v13.1 OCR Build 1798119716 -->
 <!DOCTYPE html>
 <html lang="ar" dir="rtl" data-theme="tactical" data-mode="dark">
 <head>
@@ -697,6 +698,7 @@
       text-align: center;
     }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
 </head>
 <body>
 
@@ -954,7 +956,8 @@
 
       <div id="chkReceiptWrap" style="margin-bottom:12px;">
         <label style="font-size:12px;font-weight:800;display:block;margin-bottom:5px;">📸 ارفع صورة إيصال الدفع (يتم ضغطها تلقائياً):</label>
-        <input type="file" id="chkReceiptFile" accept="image/*" />
+        <input type="file" id="chkReceiptFile" accept="image/*" onchange="handleReceiptFileChange('chk')" />
+        <div id="chkOcrStatus" class="hidden" style="font-size:11.5px;margin-top:5px;font-weight:800;color:var(--gold);"></div>
       </div>
 
       <div style="margin-bottom:12px;">
@@ -1002,7 +1005,8 @@
         </div>
 
         <label style="font-size:11.5px;font-weight:800;display:block;margin-bottom:4px;">📸 ارفع صورة إيصال التحويل:</label>
-        <input type="file" id="topupReceiptFile" accept="image/*" style="margin-bottom:12px;" />
+        <input type="file" id="topupReceiptFile" accept="image/*" onchange="handleReceiptFileChange('topup')" style="margin-bottom:6px;" />
+        <div id="topupOcrStatus" class="hidden" style="font-size:11.5px;margin-bottom:10px;font-weight:800;color:var(--gold);"></div>
 
         <button type="button" class="btn btn-success" onclick="submitWalletTopup()" style="width:100%;padding:12px;">إرسال طلب تعبئة الرصيد</button>
       </div>
@@ -2056,6 +2060,96 @@
       });
     }
 
+
+    /* ================= AUTOMATIC RECEIPT OCR (TRANSACTION NUMBER READER) ================= */
+    const receiptScanState = {
+      chk: { promise: null, txNumber: '' },
+      topup: { promise: null, txNumber: '' }
+    };
+
+    function resetReceiptScan(prefix) {
+      receiptScanState[prefix] = { promise: null, txNumber: '' };
+      const stEl = document.getElementById(prefix + 'OcrStatus');
+      if (stEl) {
+        stEl.classList.add('hidden');
+        stEl.textContent = '';
+      }
+    }
+
+    function parseTxNumberFromText(rawText, excludeId = '') {
+      if (!rawText) return '';
+      const cleaned = rawText.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+
+      // 1. Search near explicit Arabic/English transaction labels
+      const labelPatterns = [
+        /(?:رقم\s*(?:العملية|الحوالة|الإيصال|المرجع|التحويل|الطلب)|المرجع|معرف\s*العملية)\s*[:#\-\.]*\s*([A-Za-z0-9\-]{6,32})/i,
+        /(?:Transaction\s*(?:ID|No|Number)?|Ref(?:erence)?|Receipt\s*(?:ID|No)?|Order\s*ID)\s*[:#\-\.]*\s*([A-Za-z0-9\-]{6,32})/i
+      ];
+      for (const rx of labelPatterns) {
+        const m = cleaned.match(rx);
+        if (m && m[1]) {
+          const candidate = m[1].trim();
+          if (candidate !== excludeId && !/^(09|963)\d{7,}$/.test(candidate)) {
+            return candidate;
+          }
+        }
+      }
+
+      // 2. Fallback: look for standalone 8-22 digit numbers (typical ShamCash / transfer IDs)
+      const allNums = cleaned.match(/\b\d{8,22}\b/g) || [];
+      for (const num of allNums) {
+        if (num === excludeId) continue;
+        if (/^(09\d{8}|9639\d{8}|202[5-9]\d{4,})$/.test(num)) continue;
+        return num;
+      }
+      return '';
+    }
+
+    async function runReceiptOcr(imageDataUrl, excludeId = '') {
+      if (!imageDataUrl || typeof Tesseract === 'undefined') return '';
+      try {
+        const ocrTask = Tesseract.recognize(imageDataUrl, 'ara+eng', { logger: () => {} });
+        const timeoutTask = new Promise(resolve => setTimeout(() => resolve(null), 9000));
+        const res = await Promise.race([ocrTask, timeoutTask]);
+        if (!res || !res.data || !res.data.text) return '';
+        return parseTxNumberFromText(res.data.text, excludeId);
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function handleReceiptFileChange(prefix) {
+      const fileInput = document.getElementById(prefix === 'chk' ? 'chkReceiptFile' : 'topupReceiptFile');
+      const stEl = document.getElementById(prefix + 'OcrStatus');
+      const file = fileInput && fileInput.files[0];
+      if (!file) {
+        resetReceiptScan(prefix);
+        return;
+      }
+      if (stEl) {
+        stEl.classList.remove('hidden');
+        stEl.style.color = 'var(--gold)';
+        stEl.textContent = '🔍 جاري قراءة رقم العملية من الإيصال تلقائياً...';
+      }
+      const excludeId = prefix === 'chk' ? (document.getElementById('playerIdInput')?.value.trim() || '') : '';
+      const scanPromise = (async () => {
+        const compressed = await compressImageFile(file);
+        const tx = await runReceiptOcr(compressed, excludeId);
+        receiptScanState[prefix].txNumber = tx;
+        if (stEl && !stEl.classList.contains('hidden')) {
+          if (tx) {
+            stEl.style.color = 'var(--success)';
+            stEl.textContent = `✓ تم استخراج رقم العملية تلقائياً: ${tx}`;
+          } else {
+            stEl.style.color = 'var(--text-muted)';
+            stEl.textContent = '✓ تم إرفاق الصورة بنجاح (سيتم إرسالها للمراجعة).';
+          }
+        }
+        return tx;
+      })();
+      receiptScanState[prefix].promise = scanPromise;
+    }
+
     /* ================= CHECKOUT FLOW ================= */
     function openCheckoutModal() {
       if (state.storeStatus === 'closed') {
@@ -2077,6 +2171,7 @@
       document.getElementById('chkCouponInput').value = '';
       document.getElementById('chkCouponStatus').textContent = '';
       document.getElementById('chkReceiptFile').value = '';
+      resetReceiptScan('chk');
 
       document.getElementById('chkCouponWrap').classList.toggle('hidden', !state.toggles.showCheckoutCoupon);
       document.getElementById('pmBtn-transfer').classList.toggle('hidden', !state.toggles.showPayTransfer);
@@ -2170,8 +2265,15 @@
           showToast('⚠️ يرجى إرفاق صورة إيصال التحويل أولاً.');
           return;
         }
+        showToast('⏳ جاري قراءة الإيصال وإرسال الطلب...');
         receiptData = await compressImageFile(file);
+        if (receiptScanState.chk.promise) {
+          await receiptScanState.chk.promise;
+        } else {
+          receiptScanState.chk.txNumber = await runReceiptOcr(receiptData, playerId);
+        }
       }
+      const extractedTx = selectedPayMethod === 'wallet' ? '' : (receiptScanState.chk.txNumber || '');
 
       const order = {
         id: 'ORD-' + Date.now().toString().slice(-6),
@@ -2181,6 +2283,7 @@
         pkgId: pkg.id,
         pkgName: pkg.name,
         playerId,
+        txNumber: extractedTx,
         amountUsd: finalUsd,
         costUsd: pkg.cost,
         currency: effCurr,
@@ -2193,12 +2296,13 @@
       };
 
       state.orders.unshift(order);
+      resetReceiptScan('chk');
       saveState();
       renderAll();
       closeModal('checkoutModal');
       showToast('✅ تم إرسال طلبك بنجاح! يمكنك متابعته من طلباتي.');
       syncOrderToCloud(order);
-      sendTelegramAlert(`🆕 طلب شحن جديد (${order.id})\nالباقة: ${order.pkgName}\nالآيدي: ${order.playerId}\nالمبلغ: ${order.displayAmount}\nالطريقة: ${order.payMethod}${order.userWa ? '\nواتساب: ' + order.userWa : ''}`);
+      sendTelegramAlert(`🆕 طلب شحن جديد (${order.id})\nالباقة: ${order.pkgName}\nالآيدي: ${order.playerId}\nالمبلغ: ${order.displayAmount}\nالطريقة: ${order.payMethod}${order.txNumber ? '\n🧾 رقم العملية: ' + order.txNumber : ''}${order.userWa ? '\nواتساب: ' + order.userWa : ''}`, receiptData);
     }
 
     /* ================= WALLET MODAL & TOP-UP ================= */
@@ -2253,7 +2357,14 @@
         return;
       }
 
+      showToast('⏳ جاري قراءة الإيصال وإرسال الطلب...');
       const receipt = await compressImageFile(file);
+      if (receiptScanState.topup.promise) {
+        await receiptScanState.topup.promise;
+      } else {
+        receiptScanState.topup.txNumber = await runReceiptOcr(receipt);
+      }
+      const extractedTopupTx = receiptScanState.topup.txNumber || '';
       const usdVal = curr === 'syp' ? Number((amt / state.exchangeRate).toFixed(2)) : amt;
       const disp = curr === 'syp' ? `${Math.round(amt).toLocaleString()} ل.س` : `$${Number(amt).toFixed(2)}`;
 
@@ -2264,6 +2375,7 @@
         createdAt: Date.now(),
         pkgName: `تعبئة رصيد محفظة (${disp})`,
         playerId: 'محفظة المتجر',
+        txNumber: extractedTopupTx,
         rawAmount: amt,
         amountUsd: usdVal,
         costUsd: 0,
@@ -2279,12 +2391,13 @@
       state.orders.unshift(req);
       document.getElementById('topupAmountInput').value = '';
       document.getElementById('topupReceiptFile').value = '';
+      resetReceiptScan('topup');
       saveState();
       renderAll();
       closeModal('walletModal');
       showToast('✅ تم إرسال طلب تعبئة المحفظة للإدارة! ستجده في طلباتي.');
       syncOrderToCloud(req);
-      sendTelegramAlert(`💰 طلب تعبئة محفظة (${req.id})\nالمبلغ: ${req.displayAmount}\nالطريقة: ${req.payMethod}`);
+      sendTelegramAlert(`💰 طلب تعبئة محفظة (${req.id})\nالمبلغ: ${req.displayAmount}\nالطريقة: ${req.payMethod}${req.txNumber ? '\n🧾 رقم العملية: ' + req.txNumber : ''}`, receipt);
     }
 
     /* ================= CUSTOMER ORDERS & CHANNEL NOTIFICATIONS ================= */
@@ -2452,6 +2565,7 @@
           <div style="font-size:12px;margin:4px 0;">
             ${o.type === 'uc' ? `آيدي اللاعب: <strong>${o.playerId}</strong>` : 'نوع العملية: <strong>طلب تعبئة محفظة</strong>'} • المبلغ: <strong>${o.displayAmount}</strong> (${o.payMethod})
           </div>
+          ${o.txNumber ? `<div style="font-size:11.5px;color:#34d399;margin-top:2px;">🧾 رقم العملية بالإيصال: <strong>${o.txNumber}</strong> <button type="button" class="btn btn-secondary" onclick="copyRawText('${o.txNumber}', '✓ تم نسخ رقم العملية')" style="padding:2px 7px;font-size:10px;">نسخ</button></div>` : ''}
           ${o.userWa ? `<div style="font-size:11.5px;color:var(--text-muted);">واتساب الزبون: ${o.userWa}</div>` : ''}
           ${o.receipt ? `<div style="margin:8px 0;">
             <img src="${o.receipt}" alt="إيصال" onclick="zoomReceiptImage('${o.receipt}')" style="max-width:100%;max-height:150px;border-radius:10px;border:1px solid var(--border-color);cursor:zoom-in;" />
@@ -2911,13 +3025,47 @@
       showToast('⬇️ جاري تنزيل صورة باركود شام كاش...');
     }
 
-    function sendTelegramAlert(message) {
+    function dataUrlToBlob(dataUrl) {
+      const parts = dataUrl.split(',');
+      const mimeMatch = parts[0].match(/:(.*?);/);
+      const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+      const bstr = atob(parts[1]);
+      let n = bstr.length;
+      const u8arr = new Uint8Array(n);
+      while (n--) {
+        u8arr[n] = bstr.charCodeAt(n);
+      }
+      return new Blob([u8arr], { type: mime });
+    }
+
+    async function sendTelegramAlert(message, imageDataUrl = '') {
       if (!state.tgBotToken || !state.tgChatId) return;
-      fetch(`https://api.telegram.org/bot${state.tgBotToken}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: state.tgChatId, text: message })
-      }).catch(() => {});
+      const sendTextFallback = () => {
+        fetch(`https://api.telegram.org/bot${state.tgBotToken}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: state.tgChatId, text: message })
+        }).catch(() => {});
+      };
+
+      if (imageDataUrl && imageDataUrl.startsWith('data:image/')) {
+        try {
+          const blob = dataUrlToBlob(imageDataUrl);
+          const formData = new FormData();
+          formData.append('chat_id', state.tgChatId);
+          formData.append('photo', blob, 'receipt.jpg');
+          formData.append('caption', message.slice(0, 1000));
+          const res = await fetch(`https://api.telegram.org/bot${state.tgBotToken}/sendPhoto`, {
+            method: 'POST',
+            body: formData
+          });
+          if (!res.ok) sendTextFallback();
+        } catch (e) {
+          sendTextFallback();
+        }
+      } else {
+        sendTextFallback();
+      }
     }
 
     window.onload = function () {
