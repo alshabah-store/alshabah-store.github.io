@@ -955,9 +955,13 @@
       </div>
 
       <div id="chkReceiptWrap" style="margin-bottom:12px;">
-        <label style="font-size:12px;font-weight:800;display:block;margin-bottom:5px;">📸 ارفع صورة إيصال الدفع (يتم ضغطها تلقائياً):</label>
+        <label style="font-size:12px;font-weight:800;display:block;margin-bottom:5px;">📸 ارفع صورة إيصال الدفع (يتم قراءة رقم العملية وضغط الصورة تلقائياً):</label>
         <input type="file" id="chkReceiptFile" accept="image/*" onchange="handleReceiptFileChange('chk')" />
-        <div id="chkOcrStatus" class="hidden" style="font-size:11.5px;margin-top:5px;font-weight:800;color:var(--gold);"></div>
+        <div id="chkOcrStatus" class="hidden" style="font-size:11.5px;margin-top:6px;font-weight:800;color:var(--gold);"></div>
+        <div id="chkTxManualWrap" class="hidden" style="margin-top:7px;">
+          <label style="font-size:11px;font-weight:800;color:var(--text-muted);display:block;margin-bottom:3px;">🧾 رقم العملية المستخرج من الوصل (تأكد منه أو عدّله):</label>
+          <input type="text" id="chkTxNumberInput" inputmode="numeric" placeholder="رقم العملية..." style="padding:8px 10px;font-size:12.5px;font-weight:800;direction:ltr;text-align:left;" />
+        </div>
       </div>
 
       <div style="margin-bottom:12px;">
@@ -1006,7 +1010,11 @@
 
         <label style="font-size:11.5px;font-weight:800;display:block;margin-bottom:4px;">📸 ارفع صورة إيصال التحويل:</label>
         <input type="file" id="topupReceiptFile" accept="image/*" onchange="handleReceiptFileChange('topup')" style="margin-bottom:6px;" />
-        <div id="topupOcrStatus" class="hidden" style="font-size:11.5px;margin-bottom:10px;font-weight:800;color:var(--gold);"></div>
+        <div id="topupOcrStatus" class="hidden" style="font-size:11.5px;margin-bottom:6px;font-weight:800;color:var(--gold);"></div>
+        <div id="topupTxManualWrap" class="hidden" style="margin-bottom:10px;">
+          <label style="font-size:11px;font-weight:800;color:var(--text-muted);display:block;margin-bottom:3px;">🧾 رقم العملية المستخرج من الوصل:</label>
+          <input type="text" id="topupTxNumberInput" inputmode="numeric" placeholder="رقم العملية..." style="padding:8px 10px;font-size:12.5px;font-weight:800;direction:ltr;text-align:left;" />
+        </div>
 
         <button type="button" class="btn btn-success" onclick="submitWalletTopup()" style="width:100%;padding:12px;">إرسال طلب تعبئة الرصيد</button>
       </div>
@@ -1260,9 +1268,12 @@
           </div>
 
           <div style="background:var(--bg-card-2);padding:10px;border-radius:12px;">
-            <div style="font-size:12px;font-weight:900;margin-bottom:6px;">🤖 إشعارات بوت تيليغرام الفورية:</div>
+            <div style="font-size:12px;font-weight:900;margin-bottom:6px;">🤖 إشعارات بوت تيليغرام الفورية (نص + صورة الوصل):</div>
             <input type="text" id="admTgBotToken" placeholder="Telegram Bot Token" style="margin-bottom:6px;direction:ltr;text-align:left;" />
-            <input type="text" id="admTgChatId" placeholder="Telegram Chat ID" style="direction:ltr;text-align:left;" />
+            <input type="text" id="admTgChatId" placeholder="Telegram Chat ID" style="margin-bottom:8px;direction:ltr;text-align:left;" />
+            <button type="button" class="btn btn-secondary" onclick="testTelegramBotConnection()" style="width:100%;font-size:12px;padding:8px;">
+              🧪 فحص إرسال رسالة وصورة إلى تيليغرام الآن
+            </button>
           </div>
 
           <div style="background:var(--bg-card-2);padding:10px;border-radius:12px;border:1px solid var(--accent);">
@@ -2070,20 +2081,67 @@
     function resetReceiptScan(prefix) {
       receiptScanState[prefix] = { promise: null, txNumber: '' };
       const stEl = document.getElementById(prefix + 'OcrStatus');
+      const wrapEl = document.getElementById(prefix + 'TxManualWrap');
+      const inpEl = document.getElementById(prefix + 'TxNumberInput');
       if (stEl) {
         stEl.classList.add('hidden');
         stEl.textContent = '';
       }
+      if (wrapEl) wrapEl.classList.add('hidden');
+      if (inpEl) inpEl.value = '';
+    }
+
+    function preprocessImageForOcr(imageDataUrl) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = img.width < 900 ? 1.6 : 1.1;
+          const w = Math.round(img.width * scale);
+          const h = Math.round(img.height * scale);
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+
+          try {
+            const imgData = ctx.getImageData(0, 0, w, h);
+            const d = imgData.data;
+            let lumSum = 0;
+            for (let i = 0; i < d.length; i += 16) {
+              lumSum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            }
+            const avgLum = lumSum / (d.length / 16);
+            const isDarkBg = avgLum < 125;
+
+            for (let i = 0; i < d.length; i += 4) {
+              let gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+              if (isDarkBg) gray = 255 - gray;
+              // High-contrast threshold stretch for crisp digits
+              gray = gray < 135 ? Math.max(0, gray * 0.55) : Math.min(255, 135 + (gray - 135) * 1.65);
+              d[i] = d[i + 1] = d[i + 2] = gray;
+            }
+            ctx.putImageData(imgData, 0, 0);
+          } catch (e) {}
+
+          resolve(canvas.toDataURL('image/png'));
+        };
+        img.onerror = () => resolve(imageDataUrl);
+        img.src = imageDataUrl;
+      });
     }
 
     function parseTxNumberFromText(rawText, excludeId = '') {
       if (!rawText) return '';
-      const cleaned = rawText.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+      const cleaned = rawText
+        .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+        .replace(/[Oo]/g, '0')
+        .replace(/[Il|]/g, '1');
 
-      // 1. Search near explicit Arabic/English transaction labels
+      // 1. Search near explicit labels (even across line breaks)
       const labelPatterns = [
-        /(?:رقم\s*(?:العملية|الحوالة|الإيصال|المرجع|التحويل|الطلب)|المرجع|معرف\s*العملية)\s*[:#\-\.]*\s*([A-Za-z0-9\-]{6,32})/i,
-        /(?:Transaction\s*(?:ID|No|Number)?|Ref(?:erence)?|Receipt\s*(?:ID|No)?|Order\s*ID)\s*[:#\-\.]*\s*([A-Za-z0-9\-]{6,32})/i
+        /(?:Transaction\s*(?:ID|No|Number)?|Ref(?:erence)?|Receipt\s*(?:ID|No)?|Order\s*ID)\s*[:#\-\.]*\s*([0-9]{6,22})/i,
+        /(?:رقم\s*(?:العملية|الحوالة|الإيصال|المرجع|التحويل)|المرجع)\s*[:#\-\.]*\s*([0-9]{6,22})/i
       ];
       for (const rx of labelPatterns) {
         const m = cleaned.match(rx);
@@ -2095,21 +2153,35 @@
         }
       }
 
-      // 2. Fallback: look for standalone 8-22 digit numbers (typical ShamCash / transfer IDs)
-      const allNums = cleaned.match(/\b\d{8,22}\b/g) || [];
+      // 2. Standalone 7-22 digit numbers (ShamCash transaction IDs like 700478005 are 8-12 digits)
+      const allNums = cleaned.match(/\b\d{7,22}\b/g) || [];
       for (const num of allNums) {
         if (num === excludeId) continue;
-        if (/^(09\d{8}|9639\d{8}|202[5-9]\d{4,})$/.test(num)) continue;
+        // Skip phone numbers (09xxxxxxxx / 9639xxxxxxxx) and date strings (20261224 / 24122026)
+        if (/^(09\d{8}|9639\d{8}|202[4-9]\d{4}|\d{4}202[4-9])$/.test(num)) continue;
         return num;
       }
       return '';
     }
 
     async function runReceiptOcr(imageDataUrl, excludeId = '') {
-      if (!imageDataUrl || typeof Tesseract === 'undefined') return '';
+      if (!imageDataUrl) return '';
+      // Wait up to 4s if Tesseract script is still defer-loading
+      let tries = 0;
+      while (typeof Tesseract === 'undefined' && tries < 20) {
+        await new Promise(r => setTimeout(r, 200));
+        tries++;
+      }
+      if (typeof Tesseract === 'undefined') return '';
+
       try {
-        const ocrTask = Tesseract.recognize(imageDataUrl, 'ara+eng', { logger: () => {} });
-        const timeoutTask = new Promise(resolve => setTimeout(() => resolve(null), 9000));
+        const enhancedUrl = await preprocessImageForOcr(imageDataUrl);
+        // Use fast 'eng' model (~1.5MB) with digit whitelist for instant mobile recognition
+        const ocrTask = Tesseract.recognize(enhancedUrl, 'eng', {
+          tessedit_char_whitelist: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz:-/. ',
+          logger: () => {}
+        });
+        const timeoutTask = new Promise(resolve => setTimeout(() => resolve(null), 18000));
         const res = await Promise.race([ocrTask, timeoutTask]);
         if (!res || !res.data || !res.data.text) return '';
         return parseTxNumberFromText(res.data.text, excludeId);
@@ -2121,6 +2193,8 @@
     function handleReceiptFileChange(prefix) {
       const fileInput = document.getElementById(prefix === 'chk' ? 'chkReceiptFile' : 'topupReceiptFile');
       const stEl = document.getElementById(prefix + 'OcrStatus');
+      const wrapEl = document.getElementById(prefix + 'TxManualWrap');
+      const inpEl = document.getElementById(prefix + 'TxNumberInput');
       const file = fileInput && fileInput.files[0];
       if (!file) {
         resetReceiptScan(prefix);
@@ -2129,20 +2203,25 @@
       if (stEl) {
         stEl.classList.remove('hidden');
         stEl.style.color = 'var(--gold)';
-        stEl.textContent = '🔍 جاري قراءة رقم العملية من الإيصال تلقائياً...';
+        stEl.textContent = '🔍 جاري قراءة رقم العملية من الإيصال...';
       }
+      if (wrapEl) wrapEl.classList.remove('hidden');
+
       const excludeId = prefix === 'chk' ? (document.getElementById('playerIdInput')?.value.trim() || '') : '';
       const scanPromise = (async () => {
-        const compressed = await compressImageFile(file);
+        const compressed = await compressImageFile(file, 1100, 0.82);
         const tx = await runReceiptOcr(compressed, excludeId);
         receiptScanState[prefix].txNumber = tx;
+        if (inpEl && tx && !inpEl.value.trim()) {
+          inpEl.value = tx;
+        }
         if (stEl && !stEl.classList.contains('hidden')) {
           if (tx) {
             stEl.style.color = 'var(--success)';
             stEl.textContent = `✓ تم استخراج رقم العملية تلقائياً: ${tx}`;
           } else {
             stEl.style.color = 'var(--text-muted)';
-            stEl.textContent = '✓ تم إرفاق الصورة بنجاح (سيتم إرسالها للمراجعة).';
+            stEl.textContent = '✓ تم إرفاق الصورة (يمكنك كتابة رقم العملية بالأسفل إن رغبت).';
           }
         }
         return tx;
@@ -2266,14 +2345,15 @@
           return;
         }
         showToast('⏳ جاري قراءة الإيصال وإرسال الطلب...');
-        receiptData = await compressImageFile(file);
+        receiptData = await compressImageFile(file, 1000, 0.80);
         if (receiptScanState.chk.promise) {
           await receiptScanState.chk.promise;
         } else {
           receiptScanState.chk.txNumber = await runReceiptOcr(receiptData, playerId);
         }
       }
-      const extractedTx = selectedPayMethod === 'wallet' ? '' : (receiptScanState.chk.txNumber || '');
+      const manualChkTx = (document.getElementById('chkTxNumberInput')?.value || '').trim();
+      const extractedTx = selectedPayMethod === 'wallet' ? '' : (manualChkTx || receiptScanState.chk.txNumber || '');
 
       const order = {
         id: 'ORD-' + Date.now().toString().slice(-6),
@@ -2301,8 +2381,10 @@
       renderAll();
       closeModal('checkoutModal');
       showToast('✅ تم إرسال طلبك بنجاح! يمكنك متابعته من طلباتي.');
-      syncOrderToCloud(order);
-      sendTelegramAlert(`🆕 طلب شحن جديد (${order.id})\nالباقة: ${order.pkgName}\nالآيدي: ${order.playerId}\nالمبلغ: ${order.displayAmount}\nالطريقة: ${order.payMethod}${order.txNumber ? '\n🧾 رقم العملية: ' + order.txNumber : ''}${order.userWa ? '\nواتساب: ' + order.userWa : ''}`, receiptData);
+      await Promise.allSettled([
+        syncOrderToCloud(order),
+        sendTelegramAlert(`🆕 طلب شحن جديد (${order.id})\nالباقة: ${order.pkgName}\nالآيدي: ${order.playerId}\nالمبلغ: ${order.displayAmount}\nالطريقة: ${order.payMethod}${order.txNumber ? '\n🧾 رقم العملية: ' + order.txNumber : ''}${order.userWa ? '\nواتساب: ' + order.userWa : ''}`, receiptData)
+      ]);
     }
 
     /* ================= WALLET MODAL & TOP-UP ================= */
@@ -2358,13 +2440,14 @@
       }
 
       showToast('⏳ جاري قراءة الإيصال وإرسال الطلب...');
-      const receipt = await compressImageFile(file);
+      const receipt = await compressImageFile(file, 1000, 0.80);
       if (receiptScanState.topup.promise) {
         await receiptScanState.topup.promise;
       } else {
         receiptScanState.topup.txNumber = await runReceiptOcr(receipt);
       }
-      const extractedTopupTx = receiptScanState.topup.txNumber || '';
+      const manualTopupTx = (document.getElementById('topupTxNumberInput')?.value || '').trim();
+      const extractedTopupTx = manualTopupTx || receiptScanState.topup.txNumber || '';
       const usdVal = curr === 'syp' ? Number((amt / state.exchangeRate).toFixed(2)) : amt;
       const disp = curr === 'syp' ? `${Math.round(amt).toLocaleString()} ل.س` : `$${Number(amt).toFixed(2)}`;
 
@@ -2396,8 +2479,10 @@
       renderAll();
       closeModal('walletModal');
       showToast('✅ تم إرسال طلب تعبئة المحفظة للإدارة! ستجده في طلباتي.');
-      syncOrderToCloud(req);
-      sendTelegramAlert(`💰 طلب تعبئة محفظة (${req.id})\nالمبلغ: ${req.displayAmount}\nالطريقة: ${req.payMethod}${req.txNumber ? '\n🧾 رقم العملية: ' + req.txNumber : ''}`, receipt);
+      await Promise.allSettled([
+        syncOrderToCloud(req),
+        sendTelegramAlert(`💰 طلب تعبئة محفظة (${req.id})\nالمبلغ: ${req.displayAmount}\nالطريقة: ${req.payMethod}${req.txNumber ? '\n🧾 رقم العملية: ' + req.txNumber : ''}`, receipt)
+      ]);
     }
 
     /* ================= CUSTOMER ORDERS & CHANNEL NOTIFICATIONS ================= */
@@ -3038,33 +3123,95 @@
       return new Blob([u8arr], { type: mime });
     }
 
-    async function sendTelegramAlert(message, imageDataUrl = '') {
-      if (!state.tgBotToken || !state.tgChatId) return;
-      const sendTextFallback = () => {
-        fetch(`https://api.telegram.org/bot${state.tgBotToken}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chat_id: state.tgChatId, text: message })
-        }).catch(() => {});
+    async function sendTelegramAlert(message, imageDataUrl = '', returnDebug = false) {
+      const token = (state.tgBotToken || '').trim();
+      const chatId = (state.tgChatId || '').trim();
+      if (!token || !chatId) {
+        return { ok: false, error: 'يرجى إدخال Bot Token و Chat ID وحفظهما أولاً.' };
+      }
+
+      const sendTextOnly = async (extraNote = '') => {
+        try {
+          const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: chatId, text: message + extraNote })
+          });
+          const data = await res.json().catch(() => ({}));
+          return { ok: res.ok && data.ok, error: data.description || `HTTP ${res.status}` };
+        } catch (e) {
+          return { ok: false, error: e.message || 'فشل الاتصال بتيليغرام (تأكد من الإنترنت أو VPN).' };
+        }
       };
 
       if (imageDataUrl && imageDataUrl.startsWith('data:image/')) {
         try {
           const blob = dataUrlToBlob(imageDataUrl);
-          const formData = new FormData();
-          formData.append('chat_id', state.tgChatId);
-          formData.append('photo', blob, 'receipt.jpg');
-          formData.append('caption', message.slice(0, 1000));
-          const res = await fetch(`https://api.telegram.org/bot${state.tgBotToken}/sendPhoto`, {
+          // Attempt 1: sendPhoto
+          const fd1 = new FormData();
+          fd1.append('chat_id', chatId);
+          fd1.append('photo', blob, 'receipt.jpg');
+          fd1.append('caption', message.slice(0, 1000));
+          const res1 = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
             method: 'POST',
-            body: formData
+            body: fd1
           });
-          if (!res.ok) sendTextFallback();
+          const data1 = await res1.json().catch(() => ({}));
+          if (res1.ok && data1.ok) {
+            return { ok: true };
+          }
+
+          // Attempt 2: sendDocument (bypasses Telegram photo dimension/compression rejections)
+          const fd2 = new FormData();
+          fd2.append('chat_id', chatId);
+          fd2.append('document', blob, 'receipt.jpg');
+          fd2.append('caption', message.slice(0, 1000));
+          const res2 = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
+            method: 'POST',
+            body: fd2
+          });
+          const data2 = await res2.json().catch(() => ({}));
+          if (res2.ok && data2.ok) {
+            return { ok: true };
+          }
+
+          // Attempt 3: Fallback to text message with note
+          const txtRes = await sendTextOnly('\n⚠️ (تعذر إرفاق الصورة عبر تيليغرام — راجع الصورة داخل لوحة تحكم الموقع)');
+          return returnDebug ? { ok: false, error: data1.description || data2.description || txtRes.error } : txtRes;
         } catch (e) {
-          sendTextFallback();
+          const txtRes = await sendTextOnly('\n⚠️ (راجع صورة الإيصال داخل لوحة تحكم الموقع)');
+          return returnDebug ? { ok: false, error: e.message } : txtRes;
         }
       } else {
-        sendTextFallback();
+        return await sendTextOnly();
+      }
+    }
+
+    async function testTelegramBotConnection() {
+      state.tgBotToken = document.getElementById('admTgBotToken').value.trim();
+      state.tgChatId = document.getElementById('admTgChatId').value.trim();
+      saveState();
+      if (!state.tgBotToken || !state.tgChatId) {
+        showToast('⚠️ أدخل Bot Token و Chat ID أولاً.');
+        return;
+      }
+      showToast('⏳ جاري اختبار إرسال رسالة وصورة لبوت تيليغرام...');
+      // Generate a small test PNG via canvas
+      const c = document.createElement('canvas');
+      c.width = 300; c.height = 140;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#121620'; ctx.fillRect(0, 0, 300, 140);
+      ctx.fillStyle = '#ef4444'; ctx.font = 'bold 20px sans-serif';
+      ctx.fillText('THE GHOST STORE', 48, 60);
+      ctx.fillStyle = '#10b981'; ctx.font = '15px sans-serif';
+      ctx.fillText('Receipt Photo Test OK', 68, 95);
+      const testImg = c.toDataURL('image/jpeg', 0.85);
+
+      const res = await sendTelegramAlert('✅ رسالة تجريبية من متجر الشبح — وصول الصور والنصوص شغّال 100%!', testImg, true);
+      if (res.ok) {
+        showToast('✅ ممتاز! وصلت الرسالة + الصورة لحسابك على تيليغرام.');
+      } else {
+        showToast('❌ فشل الإرسال: ' + (res.error || 'تحقق من التوكن والآيدي والإنترنت'));
       }
     }
 
